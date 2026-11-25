@@ -1,38 +1,23 @@
 <template>
   <view class="page">
-    <BlHeader :title="$t('用户协议')" back />
+    <BlHeader :title="$t('隐私政策')" back />
 
     <view class="card">
-      <view class="row" @click="open($t('隐私政策'))">
+      <view class="row" @click="showPrivacy = true">
         <text class="label">{{ $t('隐私政策') }}</text>
         <image class="chev-img" src="/static/my/icon_chevron_right.png" mode="aspectFit" />
       </view>
-      <view class="row" @click="open($t('用户协议'))">
-        <text class="label">{{ $t('用户协议') }}</text>
-        <image class="chev-img" src="/static/my/icon_chevron_right.png" mode="aspectFit" />
-      </view>
-      <view class="row" @click="open($t('会员服务协议'))">
-        <text class="label">{{ $t('会员服务协议') }}</text>
-        <image class="chev-img" src="/static/my/icon_chevron_right.png" mode="aspectFit" />
-      </view>
-      <view class="row" @click="open($t('自动续费协议'))">
-        <text class="label">{{ $t('自动续费协议') }}</text>
-        <image class="chev-img" src="/static/my/icon_chevron_right.png" mode="aspectFit" />
-      </view>
     </view>
+    <PrivacyPolicyPopup v-model="showPrivacy" />
   </view>
 </template>
 
 <script setup>
+import { ref } from 'vue'
 import BlHeader from '../../components/BlHeader.vue'
+import PrivacyPolicyPopup from '../../components/PrivacyPolicyPopup.vue'
 
-function open(title) {
-  uni.showModal({
-    title,
-    content: uni.$t('此处为协议内容占位，后续可替换为真实内容或跳转到H5/富文本页面。'),
-    showCancel: false,
-  })
-}
+const showPrivacy = ref(false)
 </script>
 
 <style scoped lang="scss">

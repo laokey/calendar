@@ -64,12 +64,11 @@
     <view class="agree-row" @click="agreed = !agreed">
       <image class="checkbox-img" :src="agreed ? '/static/login/icon_checkbox_on.png' : '/static/login/icon_checkbox_off.png'" mode="aspectFit" />
       <view class="agree-text">
-        <text class="agree-muted">{{ $t('以阅读并同意') }}</text>
-        <text class="agree-link" @click.stop="openAgreement('user')">{{ $t('《用户协议》') }}</text>
-        <text class="agree-muted">{{ $t('和') }}</text>
-        <text class="agree-link" @click.stop="openAgreement('privacy')">{{ $t('《隐私政策》') }}</text>
+        <text class="agree-muted">{{ $t('已阅读并同意') }}</text>
+        <text class="agree-link" @click.stop="openAgreement">{{ $t('《隐私政策》') }}</text>
       </view>
     </view>
+    <PrivacyPolicyPopup v-model="showPrivacyDetails" />
   </view>
 </template>
 
@@ -77,12 +76,15 @@
 import { computed, ref } from 'vue'
 import { onLoad } from '@dcloudio/uni-app'
 import { authApi } from '../../utils/api'
+import { acceptPrivacyConsent } from '../../utils/privacyConsent'
+import PrivacyPolicyPopup from '../../components/PrivacyPolicyPopup.vue'
 
 const email = ref('')
 const password = ref('')
 const name = ref('')
 const agreed = ref(false)
 const showPassword = ref(false)
+const showPrivacyDetails = ref(false)
 const safeTop = computed(() => {
   try {
     const info = uni.getSystemInfoSync()
@@ -148,7 +150,7 @@ function back() {
 }
 
 function openAgreement() {
-  uni.navigateTo({ url: '/pages/me/agreement' })
+  showPrivacyDetails.value = true
 }
 
 async function submit() {
@@ -188,7 +190,7 @@ async function submit() {
       uni.showToast({ title: uni.$t('注册失败'), icon: 'none' })
       return
     }
-    uni.setStorageSync('auth_policy_agreed', true)
+    acceptPrivacyConsent()
     uni.showToast({ title: uni.$t('注册成功，请登录'), icon: 'none' })
     setTimeout(() => {
       uni.redirectTo({ url: `/pages/login/index?email=${encodeURIComponent(v)}` })

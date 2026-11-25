@@ -1,5 +1,6 @@
 import { post } from './request'
 import { getToken, getUserId } from './authToken'
+import { hasPrivacyConsent } from './privacyConsent'
 
 const CID_CACHE_KEY = 'push_cid_cache_v1'
 const ALIAS_CACHE_KEY = 'push_alias_cache_v1'
@@ -95,24 +96,7 @@ export async function reportPushInfoToBackend({ cid, alias, tags } = {}) {
       cid: cid || '',
       alias: alias || '',
       tags: Array.isArray(tags) && tags.length ? tags.join(',') : '',
-      platform: '',
-      appVersion: '',
-      brand: '',
-      model: '',
-      osVersion: '',
-      sdkVersion: '',
-      deviceId: '',
     }
-    try {
-      const sys = uni.getSystemInfoSync()
-      payload.platform = String(sys.platform || '').toLowerCase()
-      payload.appVersion = String(sys.appVersion || sys.version || '')
-      payload.brand = String(sys.brand || '')
-      payload.model = String(sys.model || '')
-      payload.osVersion = String(sys.osVersion || '')
-      payload.sdkVersion = String(sys.SDKVersion || sys.SDKVersionName || '')
-      payload.deviceId = String(sys.deviceId || sys.deviceID || '')
-    } catch (e) {}
     console.log('[push] reportPushInfoToBackend payload', payload)
     const result = await post('/calendar/app/bindPushInfo', toFormBody(payload), {
       withAuth: false,
@@ -556,28 +540,17 @@ export function dispatchPushBusiness(data, context = {}) {
 }
 
 export function buildUserTags(userId, userProfile) {
-  const tags = []
-  if (userId) tags.push(`uid_${String(userId)}`)
-  try {
-    const sys = uni.getSystemInfoSync()
-    if (sys.platform) tags.push(`platform_${String(sys.platform).toLowerCase()}`)
-    if (sys.osName) tags.push(`os_${String(sys.osName).toLowerCase()}`)
-    if (sys.language) tags.push(`lang_${String(sys.language).replace(/[^a-zA-Z0-9_-]/g, '_').toLowerCase()}`)
-  } catch (e) {}
-  if (userProfile) {
-    const email =
-      userProfile.email !== undefined
-        ? userProfile.email
-        : userProfile.account !== undefined
-          ? userProfile.account
-          : ''
-    if (email) tags.push(`email_${String(email).toLowerCase().replace(/[^a-z0-9@._-]/g, '_')}`)
-  }
-  return tags.filter(Boolean)
+  // Push is addressed by the account alias; avoid sending user identifiers or
+  // profile data to the SDK as audience tags.
+  return []
 }
 
 let initDone = false
 export async function initPush(options = {}) {
+  if (!hasPrivacyConsent()) {
+    console.log('[push] initPush skipped: privacy consent not granted')
+    return
+  }
   if (initDone && !(options && options.force)) return
   initDone = true
   try {
@@ -593,20 +566,11 @@ export async function initPush(options = {}) {
   console.log('cid', cid)
   const userId = getUserId()
   const alias = userId ? String(userId) : ''
-  const profileEmail = (() => {
-    try {
-      return uni.getStorageSync('auth_email') || ''
-    } catch (e) {
-      return ''
-    }
-  })()
   if (alias) {
     setPushAlias(alias).catch(() => {})
   }
-  const tags = buildUserTags(userId, { email: profileEmail })
-  if (tags.length) {
-    setPushTags(tags).catch(() => {})
-  }
+  const tags = buildUserTags(userId)
+  setPushTags(tags).catch(() => {})
   const token = getToken()
   console.log('[push] initPush check: cid=' + !!cid + ', userId=' + !!userId + ', token=' + !!token)
   if (cid && token) {
@@ -617,6 +581,10 @@ export async function initPush(options = {}) {
 }
 
 export async function refreshPushBindingForCurrentUser(userProfile) {
+  if (!hasPrivacyConsent()) {
+    console.log('[push] refreshPushBindingForCurrentUser skipped: privacy consent not granted')
+    return false
+  }
   const userId = getUserId()
   if (!userId) {
     console.log('[push] refreshPushBindingForCurrentUser: no userId, clearing alias/tags')

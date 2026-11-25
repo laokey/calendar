@@ -14,6 +14,7 @@ import {
 } from './utils/push'
 import { getUserId } from './utils/authToken'
 import { usersApi } from './utils/api'
+import { hasPrivacyConsent, syncPrivacyConsent } from './utils/privacyConsent'
 
 const invitePromptState = {
   lastSignature: '',
@@ -203,19 +204,18 @@ function startListeningPushEvents() {
 }
 
 onLaunch((options) => {
+  syncPrivacyConsent()
   try {
     startListeningPushEvents()
-  } catch (e) {}
-  try {
-    initPush()
   } catch (e) {}
   handleUniversalInvite(options)
 })
 
 onShow((options) => {
   try {
+    if (hasPrivacyConsent()) initPush()
     const userId = getUserId()
-    if (userId) refreshPushBindingForCurrentUser()
+    if (userId && hasPrivacyConsent()) refreshPushBindingForCurrentUser()
   } catch (e) {}
   handleUniversalInvite(options)
 })

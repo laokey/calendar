@@ -1,0 +1,16 @@
+{
+  "version": "1",
+  "prompt": "template",
+  "title": "服务协议及隐私政策",
+  "message": "请阅读《隐私政策》，了解我们及第三方SDK收集和使用个人信息的情况。您同意后，我们才会初始化推送服务。<br/><a href=\"static/privacy.html\">《隐私政策》</a>",
+  "buttonAccept": "同意并继续",
+  "buttonRefuse": "暂不同意",
+  "hrefLoader": "default",
+  "backToExit": "true",
+  "disagreeMode": {
+    "support": false,
+    "loadNativePlugins": false,
+    "visitorEntry": false,
+    "showAlways": true
+  }
+}

@@ -55,8 +55,6 @@
         <image class="checkbox-img" :src="agreed ? '/static/login/icon_checkbox_on.png' : '/static/login/icon_checkbox_off.png'" mode="aspectFit" />
         <view class="agree-text">
           <text class="agree-muted">{{ $t('已阅读并同意') }}</text>
-          <text class="agree-link" @click.stop="openAgreement">{{ $t('《用户协议》') }}</text>
-          <text class="agree-muted">{{ $t('和') }}</text>
           <text class="agree-link" @click.stop="openAgreement">{{ $t('《隐私政策》') }}</text>
         </view>
       </view>
@@ -76,9 +74,7 @@
         <text class="d-title">{{ $t('服务协议及隐私政策') }}</text>
         <text class="d-sub">
           {{ $t('为了更好的保障您的合法权益，请您阅读并同意以下协议') }}
-          <text class="d-link" @click.stop="openAgreement('user')">{{ $t('《用户协议》') }}</text>
-          {{ $t('和') }}
-          <text class="d-link" @click.stop="openAgreement('privacy')">{{ $t('《隐私政策》') }}</text>
+          <text class="d-link" @click.stop="openAgreement">{{ $t('《隐私政策》') }}</text>
         </text>
         <view class="d-actions">
           <view class="d-btn cancel" @click="rejectPolicy"><text class="d-btn-text cancel-text">{{ $t('不同意') }}</text></view>
@@ -86,6 +82,7 @@
         </view>
       </view>
     </view>
+    <PrivacyPolicyPopup v-model="showPrivacyDetails" />
   </view>
 </template>
 
@@ -93,12 +90,16 @@
 import { computed, ref } from 'vue'
 import { onLoad } from '@dcloudio/uni-app'
 import { authApi } from '../../utils/api'
+import { acceptPrivacyConsent, hasPrivacyConsent } from '../../utils/privacyConsent'
+import { initPush } from '../../utils/push'
+import PrivacyPolicyPopup from '../../components/PrivacyPolicyPopup.vue'
 
 const email = ref('')
 const password = ref('')
 const agreed = ref(false)
 const showPassword = ref(false)
 const policyVisible = ref(false)
+const showPrivacyDetails = ref(false)
 
 function normalizeRouteEmail(value) {
   const raw = value === undefined || value === null ? '' : String(value).trim()
@@ -117,8 +118,7 @@ onLoad((options) => {
     uni.reLaunch({ url: '/pages/device/index' })
     return
   }
-  const policy = !!uni.getStorageSync('auth_policy_agreed')
-  if (!policy) policyVisible.value = true
+  if (!hasPrivacyConsent()) policyVisible.value = true
 })
 
 const canSubmit = computed(() => {
@@ -148,7 +148,7 @@ function onEmailConfirm() {
 }
 
 function openAgreement() {
-  uni.navigateTo({ url: '/pages/me/agreement' })
+  showPrivacyDetails.value = true
 }
 
 function goRegister() {
@@ -219,8 +219,9 @@ async function submit() {
 }
 
 function acceptPolicy() {
-  uni.setStorageSync('auth_policy_agreed', true)
+  acceptPrivacyConsent()
   policyVisible.value = false
+  initPush()
 }
 
 function rejectPolicy() {
