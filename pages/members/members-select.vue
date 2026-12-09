@@ -140,6 +140,32 @@ function normalizeWeekdays(list) {
   return out.sort((a, b) => a - b)
 }
 
+function weekdayFromDateKey(key) {
+  const parts = String(key || '').split('-')
+  if (parts.length !== 3) return 0
+  const y = Number(parts[0])
+  const m = Number(parts[1])
+  const d = Number(parts[2])
+  if (!Number.isFinite(y) || !Number.isFinite(m) || !Number.isFinite(d)) return 0
+  const date = new Date(y, m - 1, d)
+  const w = date.getDay()
+  return Number.isFinite(w) ? w : 0
+}
+
+function monthRuleFromDateKey(key, type = 'day') {
+  const parts = String(key || '').split('-')
+  if (parts.length !== 3) return { type, day: 1, nth: 1, weekday: 0 }
+  const day = Number(parts[2])
+  const weekday = weekdayFromDateKey(key)
+  const safeDay = Number.isFinite(day) && day > 0 ? Math.floor(day) : 1
+  return {
+    type: type === 'weekday' ? 'weekday' : 'day',
+    day: safeDay,
+    nth: Math.floor((safeDay - 1) / 7) + 1,
+    weekday,
+  }
+}
+
 function buildRemoteMatterPayload(payload, matterId = '') {
   const repeatType =
     payload.repeat && payload.repeat.unit === 'year'
@@ -153,10 +179,36 @@ function buildRemoteMatterPayload(payload, matterId = '') {
             : 0
   const isAllDay = payload.allDay ? 1 : 0
   const isRepeat = payload.repeat ? 1 : 0
-  const weeks =
+  const repeatInterval = payload.repeat ? Number(payload.repeat.every || 1) || 1 : 0
+  const repeatWeekdays =
     payload.repeat && payload.repeat.unit === 'week' && payload.repeat.weekdays
-      ? JSON.stringify(normalizeWeekdays(payload.repeat.weekdays))
-      : ''
+      ? normalizeWeekdays(payload.repeat.weekdays)
+      : []
+  const baseMonthRule = monthRuleFromDateKey(payload.startDate || '')
+  const repeatMonth =
+    payload.repeat && payload.repeat.unit === 'month'
+      ? payload.repeat.monthRule && payload.repeat.monthRule.type === 'weekday'
+        ? Number(payload.repeat.monthRule.nth || baseMonthRule.nth) || baseMonthRule.nth
+        : 0
+      : payload.repeat && payload.repeat.unit === 'year'
+        ? Number(String(payload.startDate || '').split('-')[1] || 0) || 0
+        : 0
+  const repeatDay =
+    payload.repeat && payload.repeat.unit === 'month'
+      ? payload.repeat.monthRule && payload.repeat.monthRule.type === 'weekday'
+        ? Number(payload.repeat.monthRule.weekday)
+        : Number(payload.repeat && payload.repeat.monthRule && payload.repeat.monthRule.day)
+      : payload.repeat && payload.repeat.unit === 'year'
+        ? Number(String(payload.startDate || '').split('-')[2] || 0) || 0
+        : 0
+  const safeRepeatDay = Number.isFinite(repeatDay)
+    ? Math.max(0, Math.floor(repeatDay))
+    : payload.repeat && payload.repeat.unit === 'month'
+      ? baseMonthRule.day
+      : 0
+  const repeatWeeks = repeatWeekdays.length ? repeatWeekdays.join(',') : ''
+  const weeks = repeatWeekdays.length ? JSON.stringify(repeatWeekdays) : ''
+  const deadlineDate = payload.repeat && payload.repeat.until ? String(payload.repeat.until) : ''
   const members = JSON.stringify(payload.memberIds || [])
   return {
     matterId: matterId || '',
@@ -168,12 +220,16 @@ function buildRemoteMatterPayload(payload, matterId = '') {
     endTime: payload.allDay ? '' : payload.endTime || '',
     isRepeat,
     repeatType,
-    isDeadline: 0,
-    deadlineDate: '',
+    repeatInterval,
+    repeatWeeks,
+    repeatMonth,
+    repeatDay: safeRepeatDay,
+    isDeadline: deadlineDate ? 1 : 0,
+    deadlineDate,
     description: payload.desc || '',
     weather: '',
     weeks,
-    days: '',
+    days: safeRepeatDay || '',
     members,
   }
 }

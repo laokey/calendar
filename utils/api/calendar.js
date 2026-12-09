@@ -122,19 +122,191 @@ function parseIdList(raw) {
     .filter(Boolean)
 }
 
+function normalizePositiveInteger(input, fallback = 0) {
+  const num = Number(input)
+  if (!Number.isFinite(num)) return fallback
+  const value = Math.floor(num)
+  return value > 0 ? value : fallback
+}
+
+function repeatTypeToUnit(raw) {
+  const value = Number(raw)
+  if (value === 4) return 'year'
+  if (value === 3) return 'month'
+  if (value === 2) return 'week'
+  return 'day'
+}
+
+function datePartsFromKey(input) {
+  const key = normalizeDateKey(input)
+  const parts = String(key || '').split('-')
+  if (parts.length !== 3) return { month: 0, day: 0, weekday: 0 }
+  const year = Number(parts[0])
+  const month = Number(parts[1])
+  const day = Number(parts[2])
+  if (!Number.isFinite(year) || !Number.isFinite(month) || !Number.isFinite(day)) {
+    return { month: 0, day: 0, weekday: 0 }
+  }
+  const date = new Date(year, month - 1, day)
+  const weekday = date.getDay()
+  return {
+    month,
+    day,
+    weekday: Number.isFinite(weekday) ? weekday : 0,
+  }
+}
+
+function monthRuleFromDateKey(key, type = 'day') {
+  const parts = datePartsFromKey(key)
+  const safeDay = parts.day > 0 ? parts.day : 1
+  return {
+    type: type === 'weekday' ? 'weekday' : 'day',
+    day: safeDay,
+    nth: Math.floor((safeDay - 1) / 7) + 1,
+    weekday: parts.weekday,
+  }
+}
+
+function parseRepeatWeekdays(raw) {
+  if (Array.isArray(raw)) {
+    return raw
+      .map((x) => Number(x))
+      .filter((x) => Number.isFinite(x))
+      .map((x) => Math.floor(x))
+      .filter((x) => x >= 0 && x <= 6)
+      .filter((x, index, arr) => arr.indexOf(x) === index)
+      .sort((a, b) => a - b)
+  }
+  const text = String(raw || '').trim()
+  if (!text) return []
+  if ((text.startsWith('[') && text.endsWith(']')) || (text.startsWith('{') && text.endsWith('}'))) {
+    const parsed = safeJsonParse(text)
+    if (Array.isArray(parsed)) return parseRepeatWeekdays(parsed)
+  }
+  return text
+    .split(',')
+    .map((x) => Number(String(x || '').trim()))
+    .filter((x) => Number.isFinite(x))
+    .map((x) => Math.floor(x))
+    .filter((x) => x >= 0 && x <= 6)
+    .filter((x, index, arr) => arr.indexOf(x) === index)
+    .sort((a, b) => a - b)
+}
+
+function buildRemoteRepeatFields(payload = {}) {
+  const p = payload && typeof payload === 'object' ? payload : {}
+  const repeat = p.repeat && typeof p.repeat === 'object' ? p.repeat : null
+  const explicitRepeat = p.isRepeat !== undefined ? p.isRepeat : p.isrepeat
+  const isRepeat = repeat ? 1 : Number(explicitRepeat) === 1 || String(explicitRepeat) === '1' ? 1 : 0
+  const unit = repeat && repeat.unit ? String(repeat.unit) : repeatTypeToUnit(p.repeatType !== undefined ? p.repeatType : p.repeattype)
+  const repeatType = isRepeat ? (unit === 'year' ? 4 : unit === 'month' ? 3 : unit === 'week' ? 2 : 1) : 0
+  const every = isRepeat
+    ? repeat
+      ? normalizePositiveInteger(repeat.every, 1)
+      : normalizePositiveInteger(p.repeatInterval !== undefined ? p.repeatInterval : p.repeatinterval, 1)
+    : 0
+  const weeks = isRepeat && unit === 'week'
+    ? parseRepeatWeekdays(
+        repeat
+          ? repeat.weekdays
+          : p.repeatWeeks !== undefined
+            ? p.repeatWeeks
+            : p.repeatweeks !== undefined
+              ? p.repeatweeks
+              : p.weeks,
+      )
+    : []
+  const baseDate = normalizeDateKey(p.startDate !== undefined ? p.startDate : p.startdate)
+  const monthParts = datePartsFromKey(baseDate)
+  const fallbackMonthRule = monthRuleFromDateKey(baseDate)
+  let repeatMonth = 0
+  let repeatDay = 0
+  if (isRepeat && unit === 'month') {
+    const monthRule = repeat && repeat.monthRule && typeof repeat.monthRule === 'object' ? repeat.monthRule : null
+    if (monthRule && monthRule.type === 'weekday') {
+      repeatMonth = normalizePositiveInteger(monthRule.nth, fallbackMonthRule.nth)
+      const weekday = Number(monthRule.weekday)
+      repeatDay = Number.isFinite(weekday) ? Math.max(0, Math.min(6, Math.floor(weekday))) : fallbackMonthRule.weekday
+    } else if (monthRule && monthRule.day !== undefined) {
+      repeatMonth = 0
+      repeatDay = normalizePositiveInteger(monthRule.day, fallbackMonthRule.day)
+    } else {
+      repeatMonth = normalizePositiveInteger(p.repeatMonth !== undefined ? p.repeatMonth : p.repeatmonth, 0)
+      repeatDay = normalizePositiveInteger(p.repeatDay !== undefined ? p.repeatDay : p.repeatday, fallbackMonthRule.day)
+    }
+  } else if (isRepeat && unit === 'year') {
+    repeatMonth = monthParts.month
+    repeatDay = monthParts.day
+  } else if (isRepeat) {
+    repeatMonth = normalizePositiveInteger(p.repeatMonth !== undefined ? p.repeatMonth : p.repeatmonth, 0)
+    repeatDay = normalizePositiveInteger(p.repeatDay !== undefined ? p.repeatDay : p.repeatday, 0)
+  }
+  const explicitDeadline = p.deadlineDate !== undefined ? p.deadlineDate : p.deadlinedate
+  const repeatUntil = repeat && repeat.until ? normalizeDateKey(repeat.until) || String(repeat.until).trim() : ''
+  const deadlineDate = repeatUntil || normalizeDateKey(explicitDeadline) || String(explicitDeadline || '').trim()
+  const explicitIsDeadline = p.isDeadline !== undefined ? p.isDeadline : p.isdeadline
+  const isDeadline = deadlineDate ? 1 : Number(explicitIsDeadline) === 1 || String(explicitIsDeadline) === '1' ? 1 : 0
+  return {
+    isRepeat,
+    repeatType,
+    repeatInterval: every,
+    repeatWeeks: weeks.length ? weeks.join(',') : '',
+    repeatMonth,
+    repeatDay,
+    isDeadline,
+    deadlineDate: isDeadline ? deadlineDate : '',
+    weeks: weeks.length ? JSON.stringify(weeks) : '',
+    days: repeatDay || '',
+  }
+}
+
 function repeatFromMatter(matter) {
   const it = matter && typeof matter === 'object' ? matter : {}
   const isRepeatRaw = it.isRepeat !== undefined ? it.isRepeat : it.isrepeat !== undefined ? it.isrepeat : 0
   const isRepeat = Number(isRepeatRaw) === 1
   if (!isRepeat) return null
   const repeatTypeRaw = it.repeatType !== undefined ? it.repeatType : it.repeattype !== undefined ? it.repeattype : 1
-  const repeatType = Number(repeatTypeRaw)
-  const unit = repeatType === 4 ? 'year' : repeatType === 3 ? 'month' : repeatType === 2 ? 'week' : 'day'
-  const weeks = parseIdList(it.weeks !== undefined ? it.weeks : it.weekdays !== undefined ? it.weekdays : '')
-    .map((x) => Number(x))
-    .filter((n) => Number.isFinite(n))
-  const out = { unit, every: 1 }
-  if (unit === 'week' && weeks.length) out.weekdays = weeks
+  const unit = repeatTypeToUnit(repeatTypeRaw)
+  const repeatIntervalRaw = it.repeatInterval !== undefined ? it.repeatInterval : it.repeatinterval
+  const every = normalizePositiveInteger(repeatIntervalRaw, 1)
+  const deadlineDateRaw = it.deadlineDate !== undefined ? it.deadlineDate : it.deadlinedate
+  const deadlineDate = normalizeDateKey(deadlineDateRaw) || String(deadlineDateRaw || '').trim()
+  const out = { unit, every }
+  if (deadlineDate) out.until = deadlineDate
+  if (unit === 'week') {
+    const weeks = parseRepeatWeekdays(
+      it.repeatWeeks !== undefined
+        ? it.repeatWeeks
+        : it.repeatweeks !== undefined
+          ? it.repeatweeks
+          : it.weeks !== undefined
+            ? it.weeks
+            : it.weekdays,
+    )
+    if (weeks.length) out.weekdays = weeks
+  }
+  if (unit === 'month') {
+    const baseDate = normalizeDateKey(it.startDate !== undefined ? it.startDate : it.startdate)
+    const fallbackMonthRule = monthRuleFromDateKey(baseDate)
+    const repeatMonth = normalizePositiveInteger(it.repeatMonth !== undefined ? it.repeatMonth : it.repeatmonth, 0)
+    const repeatDay = normalizePositiveInteger(it.repeatDay !== undefined ? it.repeatDay : it.repeatday, 0)
+    if (repeatMonth > 0) {
+      out.monthRule = {
+        type: 'weekday',
+        day: fallbackMonthRule.day,
+        nth: repeatMonth,
+        weekday: repeatDay >= 0 && repeatDay <= 6 ? repeatDay : fallbackMonthRule.weekday,
+      }
+    } else {
+      const day = repeatDay || fallbackMonthRule.day
+      out.monthRule = {
+        type: 'day',
+        day,
+        nth: Math.floor((day - 1) / 7) + 1,
+        weekday: fallbackMonthRule.weekday,
+      }
+    }
+  }
   return out
 }
 
@@ -305,6 +477,7 @@ export async function addMatterInfo(payload = {}) {
   const token = getToken()
   const email = await resolveDeviceEmail(payload && payload.deviceEmail)
   const p = payload && typeof payload === 'object' ? payload : {}
+  const repeatFields = buildRemoteRepeatFields(p)
   return postForm('/calendar/app/addMatterInfo', {
     token,
     deviceEmail: email,
@@ -321,18 +494,26 @@ export async function addMatterInfo(payload = {}) {
     starttime: p.startTime,
     endTime: p.endTime,
     endtime: p.endTime,
-    isRepeat: p.isRepeat,
-    isrepeat: p.isRepeat,
-    repeatType: p.repeatType,
-    repeattype: p.repeatType,
-    isDeadline: p.isDeadline,
-    isdeadline: p.isDeadline,
-    deadlineDate: p.deadlineDate,
-    deadlinedate: p.deadlineDate,
+    isRepeat: repeatFields.isRepeat,
+    isrepeat: repeatFields.isRepeat,
+    repeatType: repeatFields.repeatType,
+    repeattype: repeatFields.repeatType,
+    repeatInterval: repeatFields.repeatInterval,
+    repeatinterval: repeatFields.repeatInterval,
+    repeatWeeks: repeatFields.repeatWeeks,
+    repeatweeks: repeatFields.repeatWeeks,
+    repeatMonth: repeatFields.repeatMonth,
+    repeatmonth: repeatFields.repeatMonth,
+    repeatDay: repeatFields.repeatDay,
+    repeatday: repeatFields.repeatDay,
+    isDeadline: repeatFields.isDeadline,
+    isdeadline: repeatFields.isDeadline,
+    deadlineDate: repeatFields.deadlineDate,
+    deadlinedate: repeatFields.deadlineDate,
     description: p.description,
     weather: p.weather || '',
-    weeks: p.weeks,
-    days: p.days,
+    weeks: repeatFields.weeks,
+    days: repeatFields.days,
     members: p.members,
   })
 }
@@ -341,6 +522,7 @@ export async function updateMatterInfo(payload = {}) {
   const token = getToken()
   const p = payload && typeof payload === 'object' ? payload : {}
   const matterId = p.matterId === undefined || p.matterId === null ? '' : String(p.matterId).trim()
+  const repeatFields = buildRemoteRepeatFields(p)
   return postForm('/calendar/app/updateMatterInfo', {
     token,
     matterId,
@@ -357,18 +539,26 @@ export async function updateMatterInfo(payload = {}) {
     starttime: p.startTime,
     endTime: p.endTime,
     endtime: p.endTime,
-    isRepeat: p.isRepeat,
-    isrepeat: p.isRepeat,
-    repeatType: p.repeatType,
-    repeattype: p.repeatType,
-    isDeadline: p.isDeadline,
-    isdeadline: p.isDeadline,
-    deadlineDate: p.deadlineDate,
-    deadlinedate: p.deadlineDate,
+    isRepeat: repeatFields.isRepeat,
+    isrepeat: repeatFields.isRepeat,
+    repeatType: repeatFields.repeatType,
+    repeattype: repeatFields.repeatType,
+    repeatInterval: repeatFields.repeatInterval,
+    repeatinterval: repeatFields.repeatInterval,
+    repeatWeeks: repeatFields.repeatWeeks,
+    repeatweeks: repeatFields.repeatWeeks,
+    repeatMonth: repeatFields.repeatMonth,
+    repeatmonth: repeatFields.repeatMonth,
+    repeatDay: repeatFields.repeatDay,
+    repeatday: repeatFields.repeatDay,
+    isDeadline: repeatFields.isDeadline,
+    isdeadline: repeatFields.isDeadline,
+    deadlineDate: repeatFields.deadlineDate,
+    deadlinedate: repeatFields.deadlineDate,
     description: p.description,
     weather: p.weather || '',
-    weeks: p.weeks,
-    days: p.days,
+    weeks: repeatFields.weeks,
+    days: repeatFields.days,
     members: p.members,
   })
 }

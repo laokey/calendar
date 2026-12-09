@@ -627,10 +627,37 @@ function buildRemoteMatterPayload(payload, matterId = "") {
             : 0;
   const isAllDay = payload.allDay ? 1 : 0;
   const isRepeat = payload.repeat ? 1 : 0;
-  const weeks =
+  const repeatInterval = payload.repeat ? Number(payload.repeat.every || 1) || 1 : 0;
+  const repeatWeekdays =
     payload.repeat && payload.repeat.unit === "week" && payload.repeat.weekdays
-      ? JSON.stringify(payload.repeat.weekdays)
-      : "";
+      ? normalizeWeekdays(payload.repeat.weekdays)
+      : [];
+  const baseMonthRule = monthRuleFromDateKey(payload.startDate || "");
+  const repeatMonth =
+    payload.repeat && payload.repeat.unit === "month"
+      ? payload.repeat.monthRule && payload.repeat.monthRule.type === "weekday"
+        ? Number(payload.repeat.monthRule.nth || baseMonthRule.nth) || baseMonthRule.nth
+        : 0
+      : payload.repeat && payload.repeat.unit === "year"
+        ? Number(String(payload.startDate || "").split("-")[1] || 0) || 0
+        : 0;
+  const repeatDay =
+    payload.repeat && payload.repeat.unit === "month"
+      ? payload.repeat.monthRule && payload.repeat.monthRule.type === "weekday"
+        ? Number(payload.repeat.monthRule.weekday)
+        : Number(payload.repeat && payload.repeat.monthRule && payload.repeat.monthRule.day)
+      : payload.repeat && payload.repeat.unit === "year"
+        ? Number(String(payload.startDate || "").split("-")[2] || 0) || 0
+        : 0;
+  const safeRepeatDay = Number.isFinite(repeatDay)
+    ? Math.max(0, Math.floor(repeatDay))
+    : payload.repeat && payload.repeat.unit === "month"
+      ? baseMonthRule.day
+      : 0;
+  const repeatWeeks = repeatWeekdays.length ? repeatWeekdays.join(",") : "";
+  const weeks = repeatWeekdays.length ? JSON.stringify(repeatWeekdays) : "";
+  const deadlineDate =
+    payload.repeat && payload.repeat.until ? String(payload.repeat.until) : "";
   const members = JSON.stringify(payload.memberIds || []);
   return {
     matterId: matterId || "",
@@ -642,11 +669,15 @@ function buildRemoteMatterPayload(payload, matterId = "") {
     endTime: payload.allDay ? "" : payload.endTime,
     isRepeat,
     repeatType,
-    isDeadline: 0,
-    deadlineDate: "",
+    repeatInterval,
+    repeatWeeks,
+    repeatMonth,
+    repeatDay: safeRepeatDay,
+    isDeadline: deadlineDate ? 1 : 0,
+    deadlineDate,
     description: payload.desc || "",
     weeks,
-    days: "",
+    days: safeRepeatDay || "",
     members,
   };
 }
