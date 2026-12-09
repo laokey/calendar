@@ -445,7 +445,7 @@ async function createAlbum() {
   position: fixed;
   inset: 0;
   background: rgba(0, 0, 0, 0.35);
-  z-index: 200;
+  z-index: 10020;
   display: flex;
   align-items: flex-end;
   justify-content: center;
@@ -457,6 +457,8 @@ async function createAlbum() {
   border-top-left-radius: 28rpx;
   border-top-right-radius: 28rpx;
   padding: 18rpx 28rpx 34rpx;
+  padding: 18rpx 28rpx calc(34rpx + constant(safe-area-inset-bottom));
+  padding: 18rpx 28rpx calc(34rpx + env(safe-area-inset-bottom));
 }
 
 .sheet-head {

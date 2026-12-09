@@ -505,7 +505,7 @@ export async function updateAlbumPhotoTitle({ photoId, photoTitle } = {}) {
 export async function uploadPhotoFile({ albumId, filePath, photoTitle, onProgress } = {}) {
   const token = getToken()
   const aid = normalizeText(albumId)
-  const title = normalizeText(photoTitle)
+  // const title = normalizeText(photoTitle)
   const baseURL = String(getApiBaseUrl() || '').replace(/\/+$/, '')
   const url = `${baseURL}/calendar/app/uploadPhotoFile`
 
@@ -513,7 +513,7 @@ export async function uploadPhotoFile({ albumId, filePath, photoTitle, onProgres
     const formData = {
       token,
       albumId: aid,
-      photoTitle: title,
+      photoTitle: photoTitle || '  ',
     }
     const task = uni.uploadFile({
       url,
